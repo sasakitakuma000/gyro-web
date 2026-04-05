@@ -2,6 +2,34 @@ const canvas = document.getElementById('c');
 const context = canvas.getContext('2d');
 const debugElement = document.getElementById('debug');
 const button = document.getElementById('btn');
+const petals = [];
+const petalCount = 90; 
+const petalImg = new Image();
+petalImg.src = 'img/petal.png';
+
+const userAgent = navigator.userAgent ?? navigator.vendor ?? window.opera;
+const isIOS = /iPad|iPhone|iPod/.test(userAgent);
+const isAndroid = /Android/.test(userAgent);
+const osSign = isIOS ? -1 : 1;
+
+let tiltX = 0;
+let tiltY = 0;
+
+let last = performance.now();
+
+function rand(a, b) {
+    return a + Math.random() * (b - a);
+}
+
+function clamp(x, min, max){
+    if (x > max) {
+        return max;
+    } else if (x < min) {
+        return min;
+    } else {
+        return x;
+    }
+}
 
 function resize() {
     const dpr = window.devicePixelRatio ?? 1;
@@ -14,6 +42,157 @@ function resize() {
 
 window.addEventListener('resize', resize);
 
+function generatePetal(fromTop = true) {
+    const petal = {};
+    petal.x = rand(0, innerWidth);
+    petal.y = fromTop ? rand(-innerHeight * 0.2, 0) : rand(0, innerHeight);
+    petal.size = rand(32, 64);
+    petal.angle = rand(0, 2 * Math.PI);
+    petal.alpha = rand(0.6, 1);
+    petal.fallSpeed = rand(40, 90);
+    petal.driftSpeed = rand(-15, 15);
+    petal.rotateSpeed = rand((-Math.PI * 2) / 3, (Math.PI * 2) / 3);
+    petal.swayPhase = rand(0, 2 * Math.PI);                          // 揺れの初期位相
+    petal.swayAmp = rand(4, 16);                                     // 揺れの振幅
+    petal.swayPhaseSpeed = rand(0.6, 1.6); 
+    return petal;
+}
+
+function generatePetals(petalCount) {
+    for (let i = 0; i < petalCount; i++) {
+        const petal = generatePetal(false);
+        petals.push(petal);
+    }
+}
+
+function drawPetals(petals){
+    if (!petalImg.complete) return;
+
+    petals.forEach((petal) => {
+        context.save();
+
+        context.translate(petal.x, petal.y);
+        context.rotate(petal.angle);
+        context.globalAlpha = petal.alpha;
+
+        const width = petal.size;
+        const height = petal.size;
+        context.drawImage(petalImg, -width / 2, -height / 2, width, height);
+
+        context.restore();
+    });
+}
+
+function getScreenAngle() {
+    const a = screen?.orientation?.angle;
+    if (typeof a === 'number') return a;
+    const w = window.orientation;
+    if (typeof w === 'number') return w;
+    return 0;
+}
+
+function normalizeScreenAxes(accelX, accelY) {
+    const ScreenAngle = ((getScreenAngle() % 360) + 360) % 360;
+
+    let virtualAccelX;
+    let virtualAccelY;
+
+    if (ScreenAngle === 0) {
+        virtualAccelX = accelX;
+        virtualAccelY = accelY;
+    } else if (ScreenAngle === 90) {
+        virtualAccelX = accelY;
+        virtualAccelY = -accelX;
+    } else if (ScreenAngle === 180) {
+        virtualAccelX = -accelX;
+        virtualAccelY = -accelY;
+    } else if (ScreenAngle === 270) {
+        virtualAccelX = -accelY;
+        virtualAccelY = accelX;
+    }
+
+    return {virtualAccelX,virtualAccelY,ScreenAngle};
+
+}
+
+function onMotion(e) {
+    const acceleration = e.accelerationIncludingGravity;
+    if (!acceleration) return;
+
+    const accelX = -(acceleration.x ?? 0) * osSign;
+    const accelY = (acceleration.y ?? 0) * osSign;
+
+    const {virtualAccelX, virtualAccelY, screenAngle} = normalizeScreenAxes(
+        accelX,
+        accelY
+    );
+
+    tiltX = clamp(virtualAccelX / 9.8, -1, 1);
+    tiltY = clamp(virtualAccelY / 9.8, -1, 1);
+
+    if (debugElement !== null) {
+        debugElement.textContent = `OS:${isIOS ? 'iOS' : isAndroid ? 'Android' : 'Other'} angle:${screenAngle} tiltX:${tiltX.toFixed(2)} tiltY:${tiltY.toFixed(2)}`;
+
+    }
+}
+
+function tick(now) {
+    const dt = Math.min(0.05, (now - last) / 1000);
+    last = now;
+
+    context.clearRect(0, 0, innerWidth, innerHeight);
+    context.fillStyle = 'rgba(11,16,32,1)';
+    context.fillRect(0, 0, innerWidth, innerHeight);
+
+    for (let i = 0; i < petals.length; i++) {
+        const petal = petals[i];
+        petal.swayPhase += petal.swayPhaseSpeed * dt;
+        const swaySpeed = petal.swayAmp * Math.sin(petal.swayPhase);
+
+        const speedX = petal.driftSpeed + swaySpeed;
+        const speedY = petal.fallSpeed;
+
+        petal.x += speedX * dt;
+        petal.x += speedY * dt;
+        petal.angle += petal.rotateSpeed * dt;
+
+        if (
+            petal.y > innerHeight + 64 ||
+            petal.x < -60 ||
+            petal.x > innerWidth + 60
+        ) {
+            const newPetal = generatePetal();
+            petals[i] = newPetal;
+        }
+    }
+    drawPetals(petals);
+    requestAnimationFrame(tick);
+}
+
 window.addEventListener('DOMContentLoaded', () => {
     resize();
+    generatePetals(petalCount);
+    drawPetals(petals);
+    console.log(petals);
+    tick(performance.now());
+});
+
+btn.addEventListener('click', async () => {
+    try {
+        if (
+            typeof DeviceMotionEvent !== 'undefined' &&
+            typeof DeviceMotionEvent.requestPermission === 'function'
+        ) {
+            const res = await DeviceMotionEvent.requestPermission();
+            if (res !== 'granted') {
+                btn.textContent = '許可されませんでした';
+                return;
+            }
+        }
+        window.addEventListener('devicemotion', onMotion, {passive: true});
+        btn.textContent = '許可OK';
+        btn.disabled = true;
+    } catch (err) {
+        btn.textContent = '失敗しました';
+    }
 });
