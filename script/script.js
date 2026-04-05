@@ -144,16 +144,19 @@ function tick(now) {
     context.fillStyle = 'rgba(11,16,32,1)';
     context.fillRect(0, 0, innerWidth, innerHeight);
 
+     const wind = tiltX * 90;
+    const gravityBoost = tiltY * 20;
+
     for (let i = 0; i < petals.length; i++) {
         const petal = petals[i];
         petal.swayPhase += petal.swayPhaseSpeed * dt;
         const swaySpeed = petal.swayAmp * Math.sin(petal.swayPhase);
 
-        const speedX = petal.driftSpeed + swaySpeed;
-        const speedY = petal.fallSpeed;
+        const speedX = petal.driftSpeed + swaySpeed + wind;
+        const speedY = petal.fallSpeed  + gravityBoost;
 
         petal.x += speedX * dt;
-        petal.x += speedY * dt;
+        petal.y += speedY * dt;
         petal.angle += petal.rotateSpeed * dt;
 
         if (
